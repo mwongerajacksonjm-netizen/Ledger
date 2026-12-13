@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0f5c4d"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chama Ledger</title>
+<style>
+:root{--bg:#f4efe6;--ink:#1b2a2f;--card:#fffdf8;--line:#ddd3c0;--acc:#0f5c4d;--gold:#b8862b;--bad:#b3392b;--mut:#6b6a60}
+@media(prefers-color-scheme:dark){:root{--bg:#14201f;--ink:#efe9dc;--card:#1c2b2a;--line:#33463f;--acc:#4fc3a1;--gold:#e0b24f;--bad:#ef7b6b;--mut:#a3a898}}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--ink);font:15px/1.4 Georgia,'Times New Roman',serif;padding:0 .8rem 4rem}
+h1{font-size:1.4rem;padding:1rem 0 .1rem;letter-spacing:.02em}.sub{color:var(--mut);font-size:.8rem;margin-bottom:.8rem;font-family:system-ui,sans-serif}
+nav{display:flex;gap:.3rem;overflow-x:auto;margin-bottom:.8rem;font-family:system-ui,sans-serif}
+nav button,.b{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.45rem .8rem;border-radius:6px;font:600 .82rem system-ui,sans-serif;white-space:nowrap}
+nav button.on,.b.p{background:var(--acc);color:#fff;border-color:var(--acc)}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.8rem}
+.k{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem}.k small{display:block;color:var(--mut);font:.72rem system-ui,sans-serif}.k b{font-size:1.05rem}
+.c{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.7rem;margin-bottom:.7rem}
+.w{border-left:4px solid var(--gold);padding:.5rem .7rem;background:var(--card);margin-bottom:.7rem;font:.85rem system-ui,sans-serif}.w.bad{border-color:var(--bad)}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font:.8rem system-ui,sans-serif}th,td{padding:.35rem .45rem;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--mut)}tr.r{cursor:pointer}
+label{display:block;font:600 .78rem system-ui,sans-serif;margin:.5rem 0 .15rem;color:var(--mut)}input,select{width:100%;padding:.5rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font-size:1rem}
+.bad{color:var(--bad)}.ok{color:var(--acc)}.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem}h3{font-size:1rem;margin-bottom:.4rem}
+</style></head><body>
+<h1 id="cn">Chama Ledger</h1><div class="sub">Treasurer ledger · data saved on this device · export to back up</div>
+<nav id="nav"></nav><div id="v"></div>
+<script>
+const K="chama_v1";let DEADLINE=10,RESERVE=0,MULT=3,F1=100,F2=50,CONTRIB=0,RATE=.10,ERATE=.12,EMTERM=2,ROLLMAX=2,ROLLPCT=75,T=[];
+const DEFT="5000 1\n10000 2\n15000 3\n20000 4\n25000 5\n30000 6\n35000 7\n40000 8\n45000 9\n50000 10\n55000 11\n60000 12\n70000 13\n80000 14\n90000 15\n100000 16\n110000 17\n120000 18\n130000 19\n140000 20\n150000 21\n200000 24\n300000 36\n400000 42\n500000 48\n600000 54\n700000 60\n800000 66\n900000 72\n1000000 78";
+const term=a=>{for(const[m,t]of T)if(a<=m)return t;return T.length?T[T.length-1][1]:12};
+const kes=n=>"KES "+Math.round(n||0).toLocaleString("en-KE");
+const today=()=>new Date().toISOString().slice(0,10);
+let S=JSON.parse(localStorage.getItem(K)||"null");
+const norm=()=>{S.tx=S.tx||[];S.inc=S.inc||[];S.req=S.req||[];S.due=S.due||{};S.exp=S.exp||[]};if(S)norm();
+const save=()=>localStorage.setItem(K,JSON.stringify(S));
+const M=id=>S.members.find(m=>m.id==id);
+const opts=()=>S.members.map(m=>`<option value="${m.id}">${m.name}</option>`).join("");
+const rateOf=m=>m.rate||RATE,monthlyInt=m=>m.orig?Math.round(m.orig*rateOf(m)/term(m.orig)):0,lim=m=>m.shares*MULT, avail=m=>Math.max(0,lim(m)-m.p-m.i-CONTRIB);
+const fineFor=(d,owes)=>{const day=+d.slice(8,10);return owes&&day>DEADLINE?F1+F2*(day-DEADLINE-1):0};
+const TK={"Contribution":"Contributions","Principal paid":"Loan principal","Interest paid":"Loan interest","Roll-over":"Loan interest","Fine":"Fines"};
+function log(m,t,a,n,d){m.log.unshift({d:d||today(),t,a,n:n||""});if(TK[t])S.tx.push({d:d||today(),k:TK[t],a})}
+const addM=(iso,n)=>{const[y,mo,d]=iso.split("-").map(Number),t=new Date(y,mo-1+n,1),ld=new Date(t.getFullYear(),t.getMonth()+1,0).getDate(),x=new Date(t.getFullYear(),t.getMonth(),Math.min(d,ld));return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0")};
+const dl=d=>d?d.slice(8,10)+"/"+d.slice(5,7)+"/"+d.slice(0,4):"not set";
+const rq=m=>{if(!ROLLMAX)return{ok:false,msg:"Roll-overs are not allowed in this chama."};if(!(m.p>0))return{ok:false,msg:"This member has no loan to roll over."};if(!m.orig)return{ok:false,msg:"Set the original loan amount on the member statement first."};const pc=Math.floor((m.orig-m.p)/m.orig*100);return pc>=ROLLPCT?{ok:true,msg:"Repaid "+pc+"% of principal ("+ROLLPCT+"% needed)."}:{ok:false,msg:"Not qualified: only "+pc+"% of the principal is repaid ("+ROLLPCT+"% needed)."}};
+const rs=m=>{if(!(m.p>0))return S.cfg.priority?"<span class=ok>★ Priority</span>":"–";if(!m.orig)return"<span class=bad>set loan</span>";const u=ro(m,String(new Date().getFullYear())),pc=Math.floor((m.orig-m.p)/m.orig*100);if(u>=ROLLMAX)return"<span class=bad>"+ROLLMAX+"/"+ROLLMAX+" used</span>";return pc>=ROLLPCT?`<span class=ok>✓ Qualified ${pc}%</span>`:`<span class=bad>✗ Not yet ${pc}%</span>`};
+const ro=(m,y)=>m.log.filter(l=>l.t=="Roll-over"&&l.d.slice(0,4)==y).length;
+let tab="Dashboard",sel=null,lastReceipt=null,skipAuto=0;
+const tabs=["Dashboard","Members","Payment","Loan","Requests","Reminders","Expenses","Month","Dividends","Backup","Settings"];
+function nav(){document.getElementById("nav").innerHTML=tabs.map(t=>`<button class="${t==tab?"on":""}" onclick="tab='${t}';sel=null;draw()">${t}</button>`).join("")}
+function draw(){if(!S)return setupView();nav();const v=document.getElementById("v");v.innerHTML=({Dashboard,Members,Payment,Loan,Requests,Reminders,Expenses,Month,Dividends,Backup,Settings})[tab]();if(tab=="Payment")tp();}
+
+function Dashboard(){
+ const sh=S.members.reduce((a,m)=>a+m.shares,0),lp=S.members.reduce((a,m)=>a+m.p,0),li=S.members.reduce((a,m)=>a+m.i,0),pend=S.members.reduce((a,m)=>a+m.pend,0);
+ const warn=S.cash<RESERVE?`<div class="w bad">Bank balance ${kes(S.cash)} is below the ${kes(RESERVE)} emergency reserve. Normal lending should wait.</div>`:"";
+ const ee=S.exp.reduce((a,e)=>a+e.a,0),out=lp-pend,R=S.cash+out-(S.income-ee),df=Math.round(sh-R),ok=df==0,rw=(a,b,t)=>`<tr><td${t?" style='font-weight:700'":""}>${a}</td><td${t?" style='font-weight:700'":""}>${b}</td></tr>`;
+ const eq=`<div class="c sc"><h3>Equation of balance ${ok?"<span class='ok'>✓ Balanced</span>":"<span class='bad'>✗ Off by "+kes(Math.abs(df))+"</span>"}</h3><table>${rw("Members total shares",kes(sh),1)}${rw("Bank balance",kes(S.cash))}${rw("+ Loans unpaid (released)",kes(out))}${rw("− Cumulative interest, net of expenses",kes(S.income-ee))}${rw("= Cash + loans − interest",kes(R),1)}</table>${ok?"":"<div class='sub'>"+(df>0?"Shares are higher than what the cash and loans support.":"Cash and loans are higher than the shares support.")+" Check recent entries.</div>"}</div>`;
+ const pe=S.members.filter(m=>m.pend>0).map(m=>`${m.name}: ${kes(m.pend)}`).join(" · ");
+ return eq+warn+`<div class="g"><div class="k"><small>Member shares</small><b>${kes(sh)}</b></div><div class="k"><small>Bank balance</small><b>${kes(S.cash)}</b></div><div class="k"><small>Loan principal out</small><b>${kes(lp)}</b></div><div class="k"><small>Interest receivable</small><b>${kes(li)}</b></div><div class="k"><small>Net worth (cash + loans)</small><b>${kes(S.cash+lp)}</b></div><div class="k"><small>Awaiting release</small><b>${kes(pend)}</b></div></div>`+(pe?`<div class="w">Phased loans waiting: ${pe}</div>`:"");
+}
+function Members(){
+ if(sel){const m=M(sel);return `${lastReceipt&&lastReceipt.mid==m.id?receiptCard():""}<div class="c"><h3>${m.name}</h3><div class="g"><div class="k"><small>Shares</small><b>${kes(m.shares)}</b></div><div class="k"><small>Can borrow (${MULT}× shares)</small><b>${kes(lim(m))}</b>${m.p+m.i>0?`<div class="sub">Cash in hand after clearing old loan and the ${CONTRIB.toLocaleString()} contribution: ${kes(avail(m))}</div>`:""}</div><div class="k"><small>Principal balance</small><b>${kes(m.p)}</b></div><div class="k"><small>Interest balance</small><b>${kes(m.i)}</b></div><div class="k"><small>Original loan</small><b>${m.orig?kes(m.orig):"not set"}</b></div><div class="k"><small>Loan end date</small><b>${m.p>0||m.i>0?dl(m.end):"No loan"}</b></div><div class="k"><small>Roll-overs used this year</small><b>${ro(m,String(new Date().getFullYear()))} of ${ROLLMAX}</b></div></div><div class="row"><button class="b" onclick="tab='Members';sel=null;draw()">Back</button><button class="b" onclick="editShares(${m.id})">Edit shares</button><button class="b" onclick="editEnd(${m.id})">Set end date</button><button class="b" onclick="editOrig(${m.id})">Set original loan</button><button class="b" onclick="editName(${m.id})">Rename</button>${m.shares==0&&m.p==0&&m.i==0&&m.pend==0&&!m.log.length?`<button class="b" onclick="removeMember(${m.id})">Remove</button>`:""}</div></div><div class="c sc"><h3>Statement</h3><table><tr><th>Date</th><th>Type</th><th>Amount</th><th></th></tr>${m.log.map((l,ix)=>`<tr><td>${l.d}</td><td>${l.t}${l.n?" · "+l.n:""}</td><td>${kes(l.a)}</td><td>${REV[l.t]&&!/settled in full|with roll-over|deducted from loan/.test(l.n)?`<button class="b" onclick="revEntry(${m.id},${ix})">Reverse</button>`:""}</td></tr>`).join("")||"<tr><td colspan=4>No entries yet</td></tr>"}</table></div>`}
+ return `<div class="row" style="margin:0 0 .7rem"><button class="b p" onclick="addMember()">+ Add member</button></div><div class="c sc"><table><tr><th>Member</th><th>Shares</th><th>Principal</th><th>Interest</th><th>Cash if top-up</th><th>Ends</th><th>Roll-over</th></tr>${S.members.map(m=>`<tr class="r" onclick="sel=${m.id};draw()"><td>${m.name}</td><td>${kes(m.shares).slice(4)}</td><td>${kes(m.p).slice(4)}</td><td>${kes(m.i).slice(4)}</td><td>${kes(avail(m)).slice(4)}</td><td>${m.end&&(m.p>0||m.i>0)?m.end.slice(0,7):"–"}</td><td>${rs(m)}</td></tr>`).join("")}</table></div>`;
+}
+function editOrig(id){const m=M(id),v=prompt("Original loan amount (principal) for "+m.name,m.orig||"");if(v!==null&&+v>0){m.orig=+v;save();draw()}}
+function editEnd(id){const m=M(id),v=prompt("Loan end date for "+m.name+" (YYYY-MM-DD)",m.end||"");if(v&&/^\d{4}-\d{2}-\d{2}$/.test(v)){m.end=v;save();draw()}}
+function editShares(id){const m=M(id),v=prompt("Shares for "+m.name,m.shares);if(v!==null&&!isNaN(+v)){m.shares=+v;save();draw()}}
+function Payment(){return `<div class="c"><h3>Record monthly payment</h3><label>Member</label><select id="pm" onchange="tp()">${opts()}</select><label>Date paid</label><input type="date" id="pd" value="${today()}" onchange="pv(1)"><label>Payment type</label><select id="pt" onchange="tp()"><option value="n">Normal repayment</option><option value="r">Roll-over (interest, optional principal)</option><option value="f">Full loan settlement</option><option value="c">Custom payment (fine taken from the total)</option></select><div id="ct" style="display:none"><label>Total amount received (fills the split automatically)</label><input type="number" id="pa" oninput="pv(0)"></div><label>Contribution</label><input type="number" id="pc" value="${CONTRIB}" oninput="pv(0)"><label>Loan principal paid</label><input type="number" id="pp" value="0" oninput="skipAuto=1;pv(0)"><label>Loan interest paid</label><input type="number" id="pi" value="0" oninput="skipAuto=1;pv(0)"><label>Fine</label><input type="number" id="fi" value="0" oninput="pv(0)"><div class="w" id="pf"></div><div class="row"><button class="b p" onclick="payIt()">Save payment</button></div></div>`}
+function tp(){const m=M(pm.value),T=pt.value;pp.value=T=="f"?m.p:0;pi.value=T=="f"?m.i:0;pv(1)}
+function pv(a){const m=M(pm.value),T=pt.value,y=pd.value.slice(0,4),f0=fineFor(pd.value,true);
+ ct.style.display=(T=="c"||T=="n"||T=="r")?"block":"none";if(a)fi.value=f0;let msg="",am="";
+ if((T=="n"||T=="r")&&pa.value===""&&!skipAuto)am=" Enter the total received to fill the split automatically.";
+ if((T=="n"||T=="r")&&pa.value!==""&&!skipAuto){const tot=+pa.value||0,c0=+pc.value||0,f1=+fi.value||0,rest=tot-c0-f1;
+  if(rest<0)am=" <b class=bad>The total is less than the contribution and fine.</b>";
+  else if(T=="n"){const rt=rateOf(m),pr=Math.round(rest/(1+rt)),p0=Math.min(m.p,pr),i0=Math.min(m.i,rest-pr);pp.value=p0;pi.value=i0;
+   am=` Auto split of ${kes(rest)} after contribution and fine: principal ${kes(p0)}, interest ${kes(i0)}.`+(c0+p0+i0+f1!=tot?` <b class=bad>${kes(tot-c0-p0-i0-f1)} cannot be allocated: the member owes less than was sent.</b>`:"")}
+  else{const mi=monthlyInt(m);if(!mi)am=" <b class=bad>Set the original loan on the member statement so the monthly interest can be worked out.</b>";else{const i0=Math.min(m.i,mi),p0=Math.max(0,Math.min(m.p,rest-i0));pp.value=p0;pi.value=i0;
+   am=` Roll-over interest (monthly): ${kes(i0)}.`+(rest<i0?` <b class=bad>The total is ${kes(i0-rest)} short of the monthly interest.</b>`:p0>0?` Extra ${kes(p0)} goes to principal.`:"")}}}
+ skipAuto=0;
+ if(T=="c"){const tot=+pa.value||0,pr=tot-(+pc.value||0)-(+pi.value||0)-(+fi.value||0);pp.value=Math.max(0,pr);msg=`Principal = total received − contribution − interest − fine = ${kes(pr)}.`+(pr<0?" <b class=bad>The total is too small.</b>":pr>m.p?" <b class=bad>More than the principal owed ("+kes(m.p)+").</b>":"")}
+ if(T=="f")msg=`Clears the loan: principal ${kes(m.p)} + interest ${kes(m.i)}. The full remaining interest is always collected.`;
+ if(T=="r")msg=`Roll-over: enter this month's interest. Add principal only if the member also pays some. Interest balance stays ${kes(m.i)}. Used ${ro(m,y)} of ${ROLLMAX} in ${y}. ${rq(m).ok?"✓ ":""}${rq(m).msg}`;
+ pf.innerHTML=(f0?`Late fine suggested: ${kes(f0)} (edit the Fine box). `:"")+msg+am}
+const REV={"Contribution":1,"Principal paid":1,"Interest paid":1,"Fine":1};
+function revEntry(id,ix){const m=M(id),l=m.log[ix];if(!l||!REV[l.t])return;
+ if(!confirm("Reverse this entry?\n"+l.t+" "+kes(l.a)+" on "+l.d+" for "+m.name+".\nThe balances, cash and monthly statement will be corrected."))return;
+ const a=l.a;
+ if(l.t=="Contribution")m.shares-=a;else if(l.t=="Principal paid")m.p+=a;else if(l.t=="Interest paid")m.i+=a;
+ S.cash-=a;
+ if(l.t=="Interest paid"||l.t=="Fine"){S.income-=a;const j=S.inc.findIndex(x=>x.d==l.d&&x.a>=a);if(j>=0){S.inc[j].a-=a;if(S.inc[j].a<=0)S.inc.splice(j,1)}}
+ const k=TK[l.t];for(let j=S.tx.length-1;j>=0;j--){if(S.tx[j].d==l.d&&S.tx[j].k==k&&S.tx[j].a==a){S.tx.splice(j,1);break}}
+ m.log.splice(ix,1);save();draw()}
+function payIt(){const m=M(pm.value),d=pd.value,T=pt.value,c=+pc.value||0,f=+fi.value||0,R=T=="r";let p=+pp.value||0,i=+pi.value||0,w=0;
+ if(R){if(ro(m,d.slice(0,4))>=ROLLMAX)return alert("This member has already used "+ROLLMAX+" roll-overs in "+d.slice(0,4)+".");if(!rq(m).ok)return alert(rq(m).msg);if(!(i>0))return alert("Enter the interest paid for the roll-over.");p=Math.min(p,m.p)}
+ else if(T=="f"){if(!(m.p>0))return alert("This member has no loan.");p=m.p;i=m.i}
+ else if(T=="c"){const tot=+pa.value||0;i=Math.min(i,m.i);p=tot-c-i-f;if(p<0)return alert("The contribution, interest and fine come to more than the amount received.");if(p>m.p)return alert("Principal would exceed the balance of "+kes(m.p)+".")}
+ else{p=Math.min(p,m.p);i=Math.min(i,m.i)}
+ if((T=="n"||R)&&pa.value!==""){const tot=+pa.value||0,sum=c+p+i+f;if(Math.abs(tot-sum)>0.5)return alert("The split adds up to "+kes(sum)+" but the total received is "+kes(tot)+" (difference "+kes(tot-sum)+"). Please correct it.")}
+ m.shares+=c;m.p-=p;if(!R)m.i-=i;S.cash+=c+p+i+f;S.income+=i+f;if(i+f>0)S.inc.push({d,a:i+f});
+ let en=p>0?"principal reduced, interest balance unchanged":"balances unchanged";
+ if(R){if(m.end){m.end=addM(m.end,1);en+="; end date now "+dl(m.end)}else en+="; set the loan end date"}
+ if(T=="f"){w=m.i;m.p=0;m.i=0;m.end=null;m.orig=null}
+ else if(!R&&m.p<=0&&m.i<=0){m.end=null;m.orig=null}
+ const pn=T=="f"?"loan settled in full":T=="c"?"custom payment":R?"with roll-over":"";
+ if(c)log(m,"Contribution",c,"",d);if(p)log(m,"Principal paid",p,pn,d);if(i)log(m,R?"Roll-over":"Interest paid",i,R?en:"",d);if(f)log(m,"Fine",f,T=="c"?"taken from payment":"",d);
+ const ln=[["Contribution",c],["Loan principal",p],["Loan interest"+(R?" (roll-over)":""),i],["Fine",f]].filter(x=>x[1]>0).map(x=>"• "+x[0]+": "+kes(x[1]));
+ lastReceipt={mid:m.id,text:S.cfg.name+" payment receipt\nMember: "+m.name+"\nDate: "+dl(d)+"\nReceived: "+kes(c+p+i+f)+"\n"+ln.join("\n")+"\n\nBalances now\nShares: "+kes(m.shares)+(m.p>0||m.i>0?"\nLoan principal: "+kes(m.p)+"\nLoan interest: "+kes(m.i)+(m.end?"\nLoan end date: "+dl(m.end):""):"\nNo loan balance")};
+ save();tab="Members";sel=m.id;draw()}
+function receiptCard(){return `<div class="c"><h3>Receipt</h3><textarea id="rc" readonly rows="11" style="width:100%;background:inherit;color:inherit;border:1px solid #556;border-radius:8px;padding:8px;font:inherit">${lastReceipt.text}</textarea><div class="row"><button class="b p" onclick="copyRc()">Copy</button><button class="b" onclick="window.open('https://wa.me/?text='+encodeURIComponent(lastReceipt.text))">WhatsApp</button><button class="b" onclick="lastReceipt=null;draw()">Close</button></div></div>`}
+function copyRc(){const t=document.getElementById("rc");t.select();try{navigator.clipboard.writeText(lastReceipt.text)}catch(e){document.execCommand("copy")}alert("Copied.")}
+function Loan(){return `<div class="c"><h3>New loan, top-up or emergency</h3><label>Member</label><select id="lm" onchange="lv()">${opts()}</select><label>Type</label><select id="lt" onchange="lv()"><option value="n">Normal (${S.cfg.rate}%)</option><option value="e">Emergency (${S.cfg.erate}%, max ${EMTERM} months)</option></select><label>Total amount approved</label><input type="number" id="la" oninput="lv()"><label>Monthly contribution to deduct (0 if already paid)</label><input type="number" id="lc" value="${CONTRIB}" oninput="lv()"><label>Release this month</label><input type="number" id="lr" oninput="lv()"><div class="w" id="li"></div><div class="row"><button class="b p" onclick="loanIt()">Approve loan</button></div></div><div class="c"><h3>Release remaining amounts</h3>${S.members.filter(m=>m.pend>0).map(m=>`<div class="row"><span>${m.name}: ${kes(m.pend)}</span><button class="b" onclick="relIt(${m.id})">Release</button></div>`).join("")||"<span class=sub>None waiting</span>"}</div>`}
+function lv(){const m=M(lm.value),a=+la.value||0,e=lt.value=="e",rate=e?ERATE:RATE,t=e?Math.min(EMTERM,term(a)):term(a),old=e?0:m.p+m.i,cc=e?0:(+lc.value||0);let msg=`Term: ${t} months · interest ${kes(a*rate)} · total to repay ${kes(a*(1+rate))} · about ${kes(a*(1+rate)/t)}/month.`;
+ if(!e){if(a>lim(m))msg+=`<br><b class="bad">Over limit: max ${kes(lim(m))}.</b>`;if(old>0)msg+=`<br>Top-up: old principal ${kes(m.p)} + interest ${kes(m.i)} are both cleared; member receives ${kes(Math.max(0,a-old-cc))} after the contribution below.`}
+ if(cc>0)msg+=`<br>Contribution ${kes(cc)} is deducted and added to the member's shares.`;const net=a-old-cc,av=Math.max(0,S.cash-RESERVE);msg+=`<br>Cash above reserve: ${kes(av)}.`;lr.placeholder="Up to "+kes(Math.max(0,Math.min(net,e?S.cash:av)));li.innerHTML=msg}
+function loanIt(){const m=M(lm.value),a=+la.value,e=lt.value=="e",rate=e?ERATE:RATE;if(!a)return alert("Enter an amount");
+ if(!e&&m.pend>0)return alert("This member still has "+kes(m.pend)+" waiting to be released. Release it first.");
+ if(!e&&a>lim(m))return alert("Over the "+MULT+"× shares limit: "+kes(lim(m)));
+ const old=e?0:m.p+m.i,cc=e?0:(+lc.value||0),net=a-old-cc;if(net<=0)return alert("Amount must be more than the balance being cleared plus the contribution ("+kes(old+cc)+").");
+ let r=lr.value===""?net:+lr.value;r=Math.min(r,net);const av=e?S.cash:Math.max(0,S.cash-RESERVE);
+ if(r>av&&!confirm("Release exceeds cash available ("+kes(av)+"). Continue anyway?"))return;
+ const top=!e&&old>0;if(cc>0){m.shares+=cc;log(m,"Contribution",cc,"deducted from loan")}
+ if(top){S.income+=m.i;if(m.i>0)S.inc.push({d:today(),a:m.i});log(m,"Old loan cleared",old,"principal "+kes(m.p)+" + interest "+kes(m.i))}
+ if(e){m.orig=m.orig?m.orig+a:(m.p>0?null:a);m.p+=a;m.i+=a*rate;if(!m.end)m.end=addM(today(),Math.min(EMTERM,term(a)))}else{m.orig=a;m.p=a;m.i=a*rate;m.end=addM(today(),term(a))}
+ m.rate=e?(m.p>a?(m.rate||RATE):ERATE):RATE;
+ m.pend+=net-r;S.cash-=r;if(r+cc>0)S.tx.push({d:today(),k:"Loans issued",a:r+cc});
+ log(m,e?"Emergency loan":(top?"Top-up loan":"Loan"),a,"released "+kes(r));{const q=pend_().find(x=>x.mid==m.id);if(q){q.done=today()}}save();alert("Loan approved.");tab="Members";sel=m.id;draw()}
+const pend_=()=>S.req.filter(x=>!x.done).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.id-b.id);
+function Requests(){const q=pend_(),dn=S.req.filter(x=>x.done).sort((a,b)=>a.done<b.done?1:-1).slice(0,15);
+ return `<div class="c"><h3>Add loan request</h3><label>Member</label><select id="rm">${opts()}</select><label>Amount requested (optional)</label><input type="number" id="ra"><label>Date requested</label><input type="date" id="rd" value="${today()}"><label>Note (optional)</label><input type="text" id="rn"><div class="row"><button class="b p" onclick="addReq()">Add to queue</button></div></div>
+ <div class="c"><h3>Queue (first come, first served)</h3>${q.map((x,i)=>`<div class="row"><span><b>${i+1}.</b> ${M(x.mid).name}${x.a?" · "+kes(x.a):""}<br><span class="sub">Requested ${dl(x.d)}${x.n?" · "+x.n:""}</span></span><span><button class="b" onclick="goLoan(${x.mid},${x.a||0})">Issue</button> <button class="b" onclick="doneReq(${x.id})">Done</button> <button class="b" onclick="delReq(${x.id})">Remove</button></span></div>`).join("")||"<span class=sub>No pending requests</span>"}</div>
+ <div class="c"><h3>Recently served</h3>${dn.map(x=>`<div class="row"><span>${M(x.mid).name}${x.a?" · "+kes(x.a):""}<br><span class="sub">Requested ${dl(x.d)} · served ${dl(x.done)}</span></span></div>`).join("")||"<span class=sub>None yet</span>"}</div>`}
+function addReq(){const a=+ra.value||0;S.req.push({id:Date.now(),mid:+rm.value,a,d:rd.value||today(),n:rn.value.trim(),done:null});save();draw()}
+function doneReq(id){const x=S.req.find(r=>r.id==id);if(x&&confirm("Mark "+M(x.mid).name+"'s request as served?")){x.done=today();save();draw()}}
+function delReq(id){const x=S.req.find(r=>r.id==id);if(x&&confirm("Remove "+M(x.mid).name+"'s request from the queue?")){S.req=S.req.filter(r=>r.id!=id);save();draw()}}
+function goLoan(mid,amt){tab="Loan";sel=null;draw();lm.value=mid;if(amt)la.value=amt;lv()}
+const MN=["January","February","March","April","May","June","July","August","September","October","November","December"];
+let rmMonth=null;
+const sn=n=>{const w=n.trim().split(/\s+/);return w.length>1?w[0]+" "+w[1][0]+".":w[0]};
+const defMonth=()=>{const t=new Date();let y=t.getFullYear(),mo=t.getMonth();if(t.getDate()>DEADLINE)mo++;if(mo>11){mo=0;y++}return y+"-"+String(mo+1).padStart(2,"0")};
+const dueOf=m=>{const d=S.due[m.id],p0=d?d.p:(m.orig?Math.round(m.orig/term(m.orig)):0),i0=d?d.i:Math.round(p0*rateOf(m));return{p:Math.min(p0,m.p),i:Math.min(i0,m.i),f:d?d.f||0:0}};
+function remMsg(){const mo=rmMonth||defMonth(),y=+mo.slice(0,4),mn=MN[+mo.slice(5,7)-1];
+ const L=S.members.map((m,i)=>{const d=dueOf(m),paid=m.log.some(l=>l.t=="Contribution"&&l.d.slice(0,7)==mo),loan=d.p+d.i;
+  return (i+1)+". "+sn(m.name)+" "+(loan>0?"("+CONTRIB+"+"+d.p+"+"+d.i+")="+(CONTRIB+loan):CONTRIB)+(d.f>0?"+ *"+d.f+"F*":"")+(paid?"✔️":"")});
+ return "*The following is a list of your owes for "+mn+" "+y+"*\n"+L.join("\n")+"\n\n*As usual, let's observe our "+mn+" "+DEADLINE+ord(DEADLINE)+" "+y+" deadline*"+(S.cfg.close?"\n\n*"+S.cfg.close+"*":"")}
+const ord=n=>n%100>=11&&n%100<=13?"th":(["th","st","nd","rd"][n%10]||"th");
+function Reminders(){rmMonth=rmMonth||defMonth();
+ return `<div class="c"><h3>Monthly reminder</h3><label>Month</label><input type="month" id="rmn" value="${rmMonth}" onchange="rmMonth=this.value;updRem()"><div class="sub">Set each member's monthly principal, interest and fine once. They are remembered, never exceed what the member still owes, and a ✔️ appears automatically once the month's contribution is recorded.</div></div>
+ <div class="c">${S.members.map(m=>{const d=dueOf(m);return `<div style="margin-bottom:10px"><b>${sn(m.name)}</b>${m.p>0&&d.p==0?' <span class="bad">enter principal</span>':""}<div style="display:flex;gap:6px"><label style="flex:1">Principal<input type="number" id="dp${m.id}" value="${d.p}" oninput="dueSet(${m.id})"></label><label style="flex:1">Interest<input type="number" id="di${m.id}" value="${d.i}" oninput="dueSet(${m.id})"></label><label style="flex:1">Fine<input type="number" id="df${m.id}" value="${d.f}" oninput="dueSet(${m.id})"></label></div></div>`}).join("")}</div>
+ <div class="c"><h3>Message</h3><textarea id="rmsg" rows="18" style="width:100%;background:inherit;color:inherit;border:1px solid #556;border-radius:8px;padding:8px;font:inherit">${remMsg()}</textarea><div class="row"><button class="b p" onclick="copyTa('rmsg')">Copy</button><button class="b" onclick="window.open('https://wa.me/?text='+encodeURIComponent(document.getElementById('rmsg').value))">WhatsApp</button><button class="b" onclick="updRem()">Refresh</button></div></div>`}
+function updRem(){document.getElementById("rmsg").value=remMsg()}
+function dueSet(id){S.due[id]={p:+document.getElementById("dp"+id).value||0,i:+document.getElementById("di"+id).value||0,f:+document.getElementById("df"+id).value||0};save();updRem()}
+function copyTa(id){const t=document.getElementById(id);t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand("copy")}alert("Copied.")}
+function relIt(id){const m=M(id),v=+prompt("Release how much? (max "+m.pend+")",m.pend);if(!v||v>m.pend)return;const av=Math.max(0,S.cash-RESERVE);if(v>av&&!confirm("Release exceeds cash available ("+kes(av)+"). Continue anyway?"))return;m.pend-=v;S.cash-=v;S.tx.push({d:today(),k:"Loans issued",a:v});log(m,"Loan released",v);save();draw()}
+const CATS=["AGM costs","Registration / training","Leaders meeting","Resource person","Other"];
+function Expenses(){const tot=S.exp.reduce((a,e)=>a+e.a,0);
+ return `<div class="c"><h3>Record an expense</h3><label>Date</label><input type="date" id="ex_d" value="${today()}"><label>Category</label><select id="ex_c" onchange="ex_v.checked=this.value=='AGM costs'">${CATS.map(c=>`<option>${c}</option>`).join("")}</select><label>Details</label><input id="ex_n" placeholder="e.g. Transport for leaders"><label>Amount</label><input type="number" id="ex_a"><label><input type="checkbox" id="ex_v" checked style="width:auto"> Deduct from dividend pool (AGM costs only by default)</label><label><input type="checkbox" id="ex_b" style="width:auto"> Already deducted from the bank balance (history only)</label><div class="row"><button class="b p" onclick="addExp()">Save expense</button></div></div>
+ <div class="c sc"><h3>By month</h3><table>${Object.entries(S.exp.reduce((o,e)=>(o[e.d.slice(0,7)]=(o[e.d.slice(0,7)]||0)+e.a,o),{})).sort().reverse().map(([k,v])=>`<tr><td>${k}</td><td>${kes(v)}</td></tr>`).join("")||"<tr><td>None yet</td></tr>"}</table></div>
+ <div class="c sc"><h3>Expenses · ${kes(tot)}</h3><table>${S.exp.map((e,i)=>`<tr><td>${e.d}<br><small>${e.c||"AGM costs"}${e.n?" · "+e.n:""}</small></td><td>${kes(e.a)}</td><td><button class="b" onclick="delExp(${i})">×</button></td></tr>`).join("")||"<tr><td>None yet</td></tr>"}</table></div>`}
+function addExp(){const a=+ex_a.value;if(!a)return alert("Enter an amount");const done=ex_b.checked;S.exp.push({d:ex_d.value,c:ex_c.value,n:ex_n.value,a,done,div:ex_v.checked});if(!done)S.cash-=a;save();draw()}
+function delExp(i){const e=S.exp[i];if(!confirm("Delete this expense?"))return;if(!e.done)S.cash+=e.a;S.exp.splice(i,1);save();draw()}
+let mo=today().slice(0,7);
+function Month(){
+ const fl=[...S.tx.map(t=>({d:t.d,k:t.k,a:t.a})),...S.exp.filter(e=>!e.done).map(e=>({d:e.d,k:"Expenses",a:e.a}))];
+ const sg=f=>(f.k=="Loans issued"||f.k=="Expenses")?-f.a:f.a,sum=(k,m)=>fl.filter(f=>f.d.slice(0,7)==m&&f.k==k).reduce((a,f)=>a+f.a,0);
+ const after=fl.filter(f=>f.d.slice(0,7)>mo).reduce((a,f)=>a+sg(f),0),close=S.cash-after;
+ const co=sum("Contributions",mo),pr=sum("Loan principal",mo),it=sum("Loan interest",mo),fi=sum("Fines",mo),ex=sum("Expenses",mo),ln=sum("Loans issued",mo);
+ const ST=S.start||"0000-00",mq=x=>x.d.slice(0,7);let mi=null,gr=null,cx=null;
+ if(mo>=ST){mi=S.inc.filter(x=>mq(x)==mo).reduce((a,x)=>a+x.a,0);gr=(S.openInc||0)+S.inc.filter(x=>mq(x)<=mo).reduce((a,x)=>a+x.a,0)}
+ if(gr!=null)cx=S.exp.filter(e=>e.d.slice(0,7)<=mo).reduce((a,e)=>a+e.a,0);
+ const col=co+pr+it+fi,bf=close-(col-ex-ln),r=(a,b,c)=>`<tr><td${c?" style='font-weight:700'":""}>${a}</td><td${c?" style='font-weight:700'":""}>${kes(b)}</td></tr>`;
+ return `<div class="c"><h3>Monthly statement</h3><input type="month" id="mp" value="${mo}" onchange="mo=this.value;draw()"></div><div class="c sc"><table>${r("Balance brought forward",bf)}${r("Contributions",co)}${r("Loan principal",pr)}${r("Loan interest",it)}${r("Fines",fi)}${r("Total collection for the month",bf+col,1)}${r("Total expenses",ex)}${r("Total loans issued",ln)}${r("Bank balance",close,1)}<tr><td>Monthly interest earned (incl. fines)</td><td>${mi==null?"–":kes(mi)}</td></tr><tr><td>Cumulative interest earned</td><td>${gr==null?"–":kes(gr)}</td></tr><tr><td>Less: expenses to date</td><td>${cx==null?"–":kes(cx)}</td></tr><tr><td style="font-weight:700">Net cumulative interest</td><td style="font-weight:700">${gr==null?"–":kes(gr-cx)}</td></tr>${r("Available to lend (above "+RESERVE.toLocaleString()+" reserve)",Math.max(0,close-RESERVE))}</table></div><div class="sub">Built from entries made in this app. Expenses ticked "already deducted" are left out.</div>`}
+function Dividends(){const exp=S.exp.filter(e=>e.div!==false).reduce((a,e)=>a+e.a,0),net=S.income-exp,sh=net/Math.max(1,S.members.length),totSh=S.members.reduce((a,m)=>a+m.shares,0);
+ return `<div class="c"><h3>Dividend estimate</h3><div class="g"><div class="k"><small>Interest + fines</small><b>${kes(S.income)}</b></div><div class="k"><small>Expenses deducted</small><b>${kes(exp)}</b></div><div class="k"><small>Net to share</small><b>${kes(net)}</b></div><div class="k"><small>Per member (equal)</small><b>${kes(sh)}</b></div></div><div class="sub">Record expenses in the Expenses tab.</div></div><div class="c sc"><table><tr><th>Member</th><th>Equal share</th><th>By shares</th></tr>${S.members.map(m=>`<tr><td>${m.name}</td><td>${kes(sh).slice(4)}</td><td>${kes(totSh?net*m.shares/totSh:0).slice(4)}</td></tr>`).join("")}</table></div>`}
+function Backup(){return `<div class="c"><h3>Backup</h3><div class="sub">Export regularly.</div><div class="row"><button class="b p" onclick="exp_()">Export file</button><label class="b" style="margin:0">Import<input type="file" hidden onchange="imp(this)"></label></div></div>`}
+function exp_(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:"application/json"}));a.download="ledger-backup-"+today()+".json";a.click()}
+function imp(i){const r=new FileReader();r.onload=()=>{try{S=JSON.parse(r.result);norm();applyCfg();save();draw()}catch{alert("Invalid file")}};r.readAsText(i.files[0])}
+const DEFCFG={name:"My Chama",contrib:3000,deadline:10,reserve:0,mult:3,rate:10,erate:12,emterm:2,f1:100,f2:50,rollmax:2,rollpct:75,priority:0,close:"Thank you.",terms:DEFT};
+function applyCfg(){const c=S.cfg=Object.assign({},DEFCFG,S.cfg||{});CONTRIB=+c.contrib;DEADLINE=+c.deadline;RESERVE=+c.reserve;MULT=+c.mult;RATE=c.rate/100;ERATE=c.erate/100;EMTERM=+c.emterm;F1=+c.f1;F2=+c.f2;ROLLMAX=+c.rollmax;ROLLPCT=+c.rollpct;T=String(c.terms).split(/\n/).map(l=>l.trim().split(/[\s,:]+/).map(Number)).filter(x=>x.length==2&&x[0]>0&&x[1]>0).sort((a,b)=>a[0]-b[0]);document.title=c.name+" Ledger";document.getElementById("cn").textContent=c.name}
+const fld=(l,id,v,t)=>`<label>${l}</label><input id="${id}" type="${t||"number"}" value="${String(v).replace(/"/g,"&quot;")}">`;
+function setupView(){document.getElementById("nav").innerHTML="";const d=DEFCFG;
+ document.getElementById("v").innerHTML=`<div class="c"><h3>Welcome. Set up your chama</h3><div class="sub">Answer these once. You can change any of them later in Settings. Data stays on this device, so export a backup often.</div>
+ ${fld("Chama name","su_name",d.name,"text")}${fld("Monthly contribution (KES)","su_contrib",d.contrib)}${fld("Payment deadline (day of the month)","su_deadline",d.deadline)}
+ ${fld("Loan limit: times the member's shares","su_mult",d.mult)}${fld("Normal loan interest (% flat)","su_rate",d.rate)}${fld("Emergency loan interest (%)","su_erate",d.erate)}
+ ${fld("Emergency reserve to keep in the bank (KES)","su_reserve",d.reserve)}${fld("First late fine (KES)","su_f1",d.f1)}${fld("Extra fine for each further late day (KES)","su_f2",d.f2)}</div>
+ <div class="c"><h3>Opening position</h3>${fld("Bank balance today (KES)","su_cash",0)}${fld("Interest and fines earned so far (leave blank to balance automatically)","su_inc","","number")}
+ <label>Members, one per line</label><div class="sub">Name, shares, loan principal, loan interest, original loan, loan end date (YYYY-MM-DD). Only the name is required. Example: Jane Wanjiru, 50000, 20000, 2000, 30000, 2027-03-10</div>
+ <textarea id="su_mem" rows="9" style="width:100%;background:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit"></textarea>
+ <div class="row"><button class="b p" onclick="finishSetup()">Start ledger</button><label class="b" style="margin:0">Import a backup instead<input type="file" hidden onchange="imp(this)"></label></div></div>`}
+function finishSetup(){const g=id=>document.getElementById(id).value,n=id=>+g(id)||0;
+ const rows=g("su_mem").split(/\n/).map(l=>l.split(/[,\t]/).map(x=>x.trim())).filter(r=>r[0]);if(!rows.length)return alert("Add at least one member.");
+ const members=rows.map((r,i)=>({id:i+1,name:r[0],shares:+r[1]||0,p:+r[2]||0,i:+r[3]||0,pend:0,orig:+r[4]||null,end:/^\d{4}-\d{2}-\d{2}$/.test(r[5]||"")?r[5]:null,log:[]}));
+ const cash=n("su_cash"),sh=members.reduce((a,m)=>a+m.shares,0),lp=members.reduce((a,m)=>a+m.p,0),inc=g("su_inc")===""?Math.max(0,cash+lp-sh):n("su_inc");
+ S={cfg:{name:g("su_name").trim()||"My Chama",contrib:n("su_contrib"),deadline:n("su_deadline")||10,mult:n("su_mult")||3,rate:n("su_rate"),erate:n("su_erate"),reserve:n("su_reserve"),f1:n("su_f1"),f2:n("su_f2")},cash,income:inc,openInc:inc,start:today().slice(0,7),members,exp:[],tx:[],inc:[],req:[],due:{}};
+ applyCfg();save();tab="Dashboard";draw()}
+function Settings(){const c=S.cfg;
+ return `<div class="c"><h3>Settings</h3><div class="sub">Changes apply to new entries from now on. Past entries are not changed.</div>
+ ${fld("Chama name","cf_name",c.name,"text")}${fld("Monthly contribution (KES)","cf_contrib",c.contrib)}${fld("Payment deadline (day of the month)","cf_deadline",c.deadline)}
+ ${fld("Loan limit: times the member's shares","cf_mult",c.mult)}${fld("Normal loan interest (% flat)","cf_rate",c.rate)}${fld("Emergency loan interest (%)","cf_erate",c.erate)}${fld("Emergency loan maximum term (months)","cf_emterm",c.emterm)}
+ ${fld("Emergency reserve to keep in the bank (KES)","cf_reserve",c.reserve)}${fld("First late fine (KES)","cf_f1",c.f1)}${fld("Extra fine for each further late day (KES)","cf_f2",c.f2)}
+ ${fld("Roll-overs allowed per member per year (0 = none)","cf_rollmax",c.rollmax)}${fld("Share of principal that must be repaid before a roll-over (%)","cf_rollpct",c.rollpct)}
+ <label>Show ★ Priority for members with no loan</label><select id="cf_priority"><option value="0" ${c.priority?"":"selected"}>No</option><option value="1" ${c.priority?"selected":""}>Yes</option></select>
+ ${fld("Closing line on the monthly reminder (blank for none)","cf_close",c.close,"text")}
+ <label>Loan terms: one line per band, "up to amount, months"</label><textarea id="cf_terms" rows="8" style="width:100%;background:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit">${c.terms}</textarea>
+ <div class="row"><button class="b p" onclick="saveCfg()">Save settings</button></div></div>
+ <div class="c"><h3>Start over</h3><div class="sub">Erases everything on this device. Export a backup first.</div><div class="row"><button class="b" onclick="startOver()">Erase all data</button></div></div>`}
+function saveCfg(){const g=id=>document.getElementById(id).value,n=id=>+g(id)||0;
+ S.cfg={name:g("cf_name").trim()||"My Chama",contrib:n("cf_contrib"),deadline:n("cf_deadline")||10,mult:n("cf_mult")||3,rate:n("cf_rate"),erate:n("cf_erate"),emterm:n("cf_emterm")||2,reserve:n("cf_reserve"),f1:n("cf_f1"),f2:n("cf_f2"),rollmax:n("cf_rollmax"),rollpct:n("cf_rollpct"),priority:+g("cf_priority"),close:g("cf_close").trim(),terms:g("cf_terms")};
+ applyCfg();save();alert("Settings saved.");draw()}
+function startOver(){if(prompt("Type ERASE to delete all data on this device.")==="ERASE"){localStorage.removeItem(K);S=null;draw()}}
+function addMember(){const nm=prompt("Member's full name");if(!nm||!nm.trim())return;const sh=+prompt("Shares paid in (KES)","0")||0;
+ if(sh>0&&confirm("Were these shares paid in just now? OK adds them to the bank balance. Cancel treats them as an opening balance only."))S.cash+=sh;
+ S.members.push({id:Math.max(0,...S.members.map(m=>m.id))+1,name:nm.trim(),shares:sh,p:0,i:0,pend:0,log:[]});save();draw()}
+function editName(id){const m=M(id),v=prompt("Name",m.name);if(v&&v.trim()){m.name=v.trim();save();draw()}}
+function removeMember(id){const m=M(id);if(confirm("Remove "+m.name+"? This is only possible for members with no balances or entries.")){S.members=S.members.filter(x=>x.id!=id);S.req=S.req.filter(r=>r.mid!=id);delete S.due[id];sel=null;save();draw()}}
+if(S)applyCfg();
+draw();
+</script>
+<script>if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))</script></body></html>
